@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Minha Fotografia">
+<meta name="theme-color" content="#12302c">
+<link rel="manifest" href="manifest.json">
+<title>Minha Fotografia Financeira</title>
+<style>
+:root{--bg:#f3f7f6;--t:#12302c;--m:#5d7470;--l:#d3e2df;--mint:#a8dcd0;--ink:#12302c;--ok:#15803d;--bad:#b42318}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1a18;--t:#e8f3f1;--m:#8fa9a4;--l:#25403b;--mint:#2f6f63;--ink:#e8f3f1}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.45 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--t);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:560px;margin:auto;padding:14px 18px 40px}
+.h{display:flex;justify-content:space-between;align-items:center;padding:6px 0 10px}
+.h b{font-size:20px}
+.hero{background:var(--mint);color:#12302c;border-radius:20px;padding:20px;margin:8px 0 6px}
+.hero small{color:#12302c;opacity:.75}
+.num{font-size:38px;font-weight:700;letter-spacing:-1px;font-variant-numeric:tabular-nums;line-height:1.1}
+.s{border-top:1px solid var(--l);padding:16px 0}
+h3{margin:0 0 4px;font-size:17px}
+small,.m{color:var(--m);font-size:14px}
+input{width:100%;padding:11px;border:1px solid var(--l);border-radius:10px;background:transparent;color:var(--t);font:inherit;margin:4px 0}
+label{display:block;font-size:14px;color:var(--m);margin-top:6px}
+button{padding:11px 16px;border:0;border-radius:10px;background:var(--ink);color:var(--bg);font:inherit;font-weight:600}
+.ghost{background:none;color:var(--t);border:1px solid var(--l);width:100%;margin-top:8px;text-align:left}
+.link{background:none;color:var(--m);padding:6px 0;font-weight:500}
+.row{display:flex;gap:6px;align-items:center}
+.row input:first-child{flex:2}.row input:nth-child(2){flex:1}
+.row button{background:none;color:var(--m);padding:6px 8px}
+.r{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px dashed var(--l)}
+.r b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{display:flex;height:16px;border-radius:8px;overflow:hidden;background:var(--l);margin:10px 0}
+.bar i{display:block}
+.d{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}
+.lg{display:flex;justify-content:space-between;padding:2px 0}
+.mbar{position:relative;height:14px;background:var(--l);border-radius:7px;overflow:hidden;margin:10px 0}
+.mbar u{display:block;height:100%}
+.mbar s{position:absolute;left:20%;top:0;bottom:0;width:2px;background:var(--t)}
+.big{font-size:20px;font-weight:700;margin:8px 0 0}
+.pl{display:flex;gap:10px;align-items:center;padding:5px 0}
+.pl input[type=checkbox]{width:22px;height:22px;margin:0}
+:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+</style></head>
+<body><div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+// === CONFIGURE AQUI (Supabase > Project Settings > API) ===
+const URL_SB='COLE_AQUI_A_URL_DO_PROJETO', KEY='COLE_AQUI_A_CHAVE_ANON_PUBLIC';
+const WHATS=''; // opcional: numero do Ricardo, ex. 5513999999999
+
+const sb=supabase.createClient(URL_SB,KEY);
+const $=s=>document.querySelector(s), app=$('#app');
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const brl=n=>(+n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const SEC=[
+['entradas','Entradas','Dinheiro que entra no mês.'],
+['compromissos','Compromissos financeiros','Parcelas e dívidas que têm data para acabar.'],
+['fixas','Fixas (mensal)','Gastos que se repetem todo mês.'],
+['variaveis','Variáveis (semanal)','Gastos que mudam. O valor é por semana e o app multiplica por 4.'],
+['sazonais','Sazonais (anual)','Gastos de uma vez por ano. O app divide por 12 para você se preparar.']];
+const EMPTY=()=>({entradas:[],compromissos:[],fixas:[],variaveis:[],sazonais:[],plano:[],pat:{ini:0,mes:0,meses:240,taxa:4}});
+const sum=a=>(a||[]).reduce((s,x)=>s+(+x.v||0),0);
+let D,CID,timer;
+
+function calc(d){const e=sum(d.entradas),c=sum(d.compromissos),f=sum(d.fixas),v=sum(d.variaveis)*4,s=sum(d.sazonais)/12,sob=e-c-f-v-s;return{e,c,f,v,s,sob,m:e?sob/e*100:0}}
+function patrim(p){const n=+p.meses||0,i=Math.pow(1+(+p.taxa||0)/100,1/12)-1,P=+p.ini||0,A=+p.mes||0;if(!i)return P+A*n;const g=Math.pow(1+i,n);return P*g+A*(g-1)/i}
+
+function summary(d){
+ const k=calc(d),base=Math.max(k.e,k.c+k.f+k.v+k.s)||1,ok=k.m>=20;
+ const P=[['Compromissos',k.c,'#c8892b'],['Fixas',k.f,'#0f766e'],['Variáveis',k.v,'#7c5cbf'],['Sazonais',k.s,'#2f6fb5']];
+ return `<div class=hero><small>${k.sob>=0?'Sobra no mês':'Falta no mês'}</small><div class=num>${brl(Math.abs(k.sob))}</div><small>Entram ${brl(k.e)} por mês</small></div>
+ <div class=s><h3>Para onde vai o dinheiro</h3><div class=bar>${P.map(p=>`<i style="width:${p[1]/base*100}%;background:${p[2]}"></i>`).join('')}</div>
+ ${P.map(p=>`<div class=lg><span><b class=d style="background:${p[2]}"></b>${p[0]}</span><b>${brl(p[1])}</b></div>`).join('')}</div>
+ <div class=s><h3>Margem de segurança</h3><small>A meta é guardar pelo menos 20% do que entra.</small><div class=mbar><u style="width:${Math.max(0,Math.min(100,k.m))}%;background:${ok?'var(--ok)':'#c8892b'}"></u><s></s></div>
+ <div>Hoje você está em <b>${k.m.toFixed(1)}%</b>. ${ok?'Meta atingida.':'Ainda abaixo da meta.'}</div></div>`}
+
+function patCard(p){return `<div class=s><h3>Simulador de patrimônio</h3><small>Mexa nos valores e veja quanto pode acumular.</small>
+ <label>Já investido (R$)<input id=pi type=number inputmode=decimal value="${p.ini}"></label>
+ <label>Aplicação mensal (R$)<input id=pm type=number inputmode=decimal value="${p.mes}"></label>
+ <label>Prazo (meses)<input id=pn type=number inputmode=numeric value="${p.meses}"></label>
+ <label>Juros reais ao ano (%)<input id=pt type=number step=0.1 inputmode=decimal value="${p.taxa}"></label>
+ <div class=big id=pr></div></div>`}
+function bindPat(cb){const v=()=>({ini:$('#pi').value,mes:$('#pm').value,meses:$('#pn').value,taxa:$('#pt').value});
+ const f=()=>{$('#pr').textContent='Patrimônio acumulado: '+brl(patrim(v()))};
+ ['pi','pm','pn','pt'].forEach(i=>$('#'+i).oninput=()=>{f();cb&&cb(v())});f()}
+
+function view(d){
+ return summary(d)+SEC.map(([k,t,h])=>d[k].length?`<div class=s><h3>${t}</h3><small>${h}</small>${d[k].map(r=>`<div class=r><span>${esc(r.n)}</span><b>${brl(r.v)}</b></div>`).join('')}</div>`:'').join('')
+ +(d.plano.length?`<div class=s><h3>Plano de ação</h3><small>Os próximos passos combinados com o Ricardo.</small>${d.plano.map(p=>`<div class=pl><span>${p.done?'✅':'⬜'}</span><span>${esc(p.t)}</span></div>`).join('')}</div>`:'')
+ +patCard(d.pat)}
+
+const hdr=t=>`<div class=h><b>${esc(t)}</b><button class=link id=out>Sair</button></div>`;
+const bindOut=()=>{$('#out').onclick=async()=>{await sb.auth.signOut();location.reload()}};
+
+function login(msg='',mode='in'){
+ const up=mode==='up';
+ app.innerHTML=`<main><div class=h><b>Minha Fotografia Financeira</b></div><div class=s>${up?'<label>Seu nome<input id=n autocomplete=name></label>':''}<label>E-mail<input id=e type=email autocomplete=username></label><label>Senha${up?' (mínimo 6 caracteres)':''}<input id=p type=password autocomplete=${up?'new-password':'current-password'}></label><button id=go style="width:100%;margin-top:12px">${up?'Criar minha conta':'Entrar'}</button><p class=m id=er>${esc(msg)}</p><button class=link id=sw>${up?'Já tenho conta. Entrar':'Primeiro acesso? Criar conta'}</button></div></main>`;
+ $('#sw').onclick=()=>login('',up?'in':'up');
+ $('#go').onclick=async()=>{const email=$('#e').value.trim(),password=$('#p').value;
+  if(up){const nome=$('#n').value.trim();
+   if(!nome||!email||password.length<6)return $('#er').textContent='Preencha nome, e-mail e uma senha de 6+ caracteres.';
+   const{data,error}=await sb.auth.signUp({email,password,options:{data:{nome}}});
+   if(error)return $('#er').textContent='Não foi possível criar a conta: '+error.message;
+   return data.session?boot():login('Conta criada! Confirme pelo link enviado ao seu e-mail e depois entre.','in')}
+  const{error}=await sb.auth.signInWithPassword({email,password});
+  error?$('#er').textContent='E-mail ou senha incorretos.':boot()}}
+
+async function boot(){
+ const{data:{session}}=await sb.auth.getSession();if(!session)return login();
+ const{data:p}=await sb.from('profiles').select('*').eq('id',session.user.id).maybeSingle();
+ if(!p){await sb.auth.signOut();return login('Não encontramos seu cadastro. Fale com o Ricardo.')}
+ p.role==='admin'?adminList():clientView(p.id,p.nome)}
+
+async function clientView(id,nome){
+ const{data}=await sb.from('snapshots').select('data').eq('client_id',id).maybeSingle();D={...EMPTY(),...(data?.data||{})};
+ const draw=()=>{app.innerHTML=`<main>${hdr('Olá, '+nome)}<small>Esta tela atualiza ao vivo durante a consultoria.</small>${view(D)}${WHATS?`<a href="https://wa.me/${WHATS}"><button style="width:100%;margin-top:16px">Falar com o Ricardo</button></a>`:''}</main>`;bindOut();bindPat()};
+ draw();
+ sb.channel('c'+id).on('postgres_changes',{event:'UPDATE',schema:'public',table:'snapshots',filter:'client_id=eq.'+id},p=>{D={...EMPTY(),...p.new.data};draw()}).subscribe()}
+
+async function adminList(){
+ const{data}=await sb.from('profiles').select('id,nome,email').eq('role','client').order('nome');
+ app.innerHTML=`<main>${hdr('Clientes')}${(data||[]).map(c=>`<button class=ghost data-id="${c.id}" data-n="${esc(c.nome)}">${esc(c.nome)}<br><small>${esc(c.email)}</small></button>`).join('')||'<p class=m>Nenhum cliente ainda. Eles aparecem aqui assim que criarem a conta pelo link do app.</p>'}</main>`;
+ bindOut();
+ document.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>editClient(b.dataset.id,b.dataset.n))}
+
+function save(){clearTimeout(timer);$('#st').textContent='Salvando…';
+ timer=setTimeout(async()=>{const{error}=await sb.from('snapshots').update({data:D,updated_at:new Date().toISOString()}).eq('client_id',CID);$('#st').textContent=error?'Erro ao salvar. Confira a conexão.':'Salvo ✓ (o cliente já vê)'},500)}
+
+function editor(){
+ return SEC.map(([k,t,h])=>`<div class=s><h3>${t}</h3><small>${h}</small>${D[k].map((r,i)=>`<div class=row><input value="${esc(r.n)}" data-k=${k} data-i=${i} data-f=n placeholder="Nome"><input type=number inputmode=decimal value="${r.v??''}" data-k=${k} data-i=${i} data-f=v placeholder="0"><button data-del="${k}:${i}" aria-label="Remover">✕</button></div>`).join('')}<button class=ghost data-add=${k}>+ Adicionar linha</button></div>`).join('')
+ +`<div class=s><h3>Plano de ação</h3><small>Marque quando o cliente cumprir.</small>${D.plano.map((p,i)=>`<div class=pl><input type=checkbox data-pd=${i} ${p.done?'checked':''}><input value="${esc(p.t)}" data-pl=${i} placeholder="Próximo passo"><button class=link data-del="plano:${i}">✕</button></div>`).join('')}<button class=ghost data-add=plano>+ Adicionar passo</button></div>`
+ +patCard(D.pat)}
+
+async function editClient(id,nome){
+ CID=id;const{data}=await sb.from('snapshots').select('data').eq('client_id',id).maybeSingle();D={...EMPTY(),...(data?.data||{})};
+ const draw=()=>{
+  app.innerHTML=`<main>${hdr(nome)}<button class=link id=back>← Clientes</button><p class=m id=st>Salvo ✓ (o cliente já vê)</p>${editor()}<div style="margin-top:20px"><small>Assim o cliente está vendo:</small><div id=sum>${summary(D)}</div></div></main>`;
+  bindOut();$('#back').onclick=adminList;
+  bindPat(v=>{D.pat={ini:+v.ini||0,mes:+v.mes||0,meses:+v.meses||0,taxa:+v.taxa||0};save()});
+  const m=$('main');
+  m.oninput=e=>{const t=e.target,q=t.dataset;
+   if(q.k)D[q.k][q.i][q.f]=t.value;else if(q.pl!==undefined)D.plano[q.pl].t=t.value;else return;
+   $('#sum').innerHTML=summary(D);save()};
+  m.onchange=e=>{const q=e.target.dataset;if(q.pd!==undefined){D.plano[q.pd].done=e.target.checked;save()}};
+  m.onclick=e=>{const q=e.target.dataset;
+   if(q.add){q.add==='plano'?D.plano.push({t:'',done:false}):D[q.add].push({n:'',v:''});draw()}
+   else if(q.del){const[k,i]=q.del.split(':');D[k].splice(+i,1);draw();save()}}};
+ draw()}
+
+boot();
+</script></body></html>
